@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>旧手机监控 · 观看端</title>
+<style>
+  :root {
+    --bg: #0b0f14;
+    --panel: #141a22;
+    --line: #23303d;
+    --fg: #e8eef4;
+    --dim: #7d8b9a;
+    --acc: #38bdf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --err: #f87171;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Microsoft YaHei", sans-serif; overflow: hidden; }
+  #app { display: flex; flex-direction: column; height: 100%; }
+
+  /* ---------- 连接面板 ---------- */
+  #setup { flex: 1; display: flex; align-items: center; justify-content: center;
+    padding: 20px; overflow-y: auto; }
+  .card { width: 100%; max-width: 420px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 16px; padding: 24px; }
+  .card h1 { margin: 0 0 4px; font-size: 20px; }
+  .card p.sub { margin: 0 0 20px; color: var(--dim); font-size: 13px; }
+  label { display: block; font-size: 12px; color: var(--dim);
+    margin: 14px 0 6px; letter-spacing: .5px; }
+  input { width: 100%; padding: 12px 14px; font-size: 15px; color: var(--fg);
+    background: #0d1319; border: 1px solid var(--line); border-radius: 10px;
+    outline: none; font-family: ui-monospace, "SF Mono", Consolas, monospace; }
+  input:focus { border-color: var(--acc); }
+  button { width: 100%; margin-top: 20px; padding: 14px; font-size: 16px;
+    font-weight: 600; color: #04121c; background: var(--acc); border: 0;
+    border-radius: 10px; cursor: pointer; transition: opacity .15s; }
+  button:active { opacity: .75; }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.ghost { background: transparent; color: var(--fg);
+    border: 1px solid var(--line); }
+
+  /* ---------- 观看区 ---------- */
+  #stage { flex: 1; position: relative; background: #000; display: none;
+    min-height: 0; }
+  #stage.on { display: block; }
+  #video { width: 100%; height: 100%; object-fit: contain; display: block; }
+
+  #hud { position: absolute; left: 0; right: 0; top: 0; padding: 10px 14px;
+    background: linear-gradient(#000a, transparent); display: flex;
+    justify-content: space-between; align-items: flex-start;
+    font-size: 12px; font-family: ui-monospace, Consolas, monospace;
+    pointer-events: none; }
+  #hud .left, #hud .right { display: flex; flex-direction: column; gap: 3px; }
+  #hud .right { text-align: right; }
+  .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%;
+    margin-right: 5px; vertical-align: 1px; background: var(--dim); }
+  .dot.ok { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.warn { background: var(--warn); }
+  .dot.err { background: var(--err); }
+
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 14px;
+    background: linear-gradient(transparent, #000c); display: flex;
+    gap: 8px; align-items: center; }
+  #bar button { width: auto; margin: 0; padding: 10px 16px; font-size: 14px; }
+  #bar .spacer { flex: 1; }
+
+  #log { position: absolute; left: 10px; right: 10px; bottom: 70px;
+    max-height: 34%; overflow-y: auto; padding: 10px 12px;
+    background: #000c; border: 1px solid var(--line); border-radius: 10px;
+    font-family: ui-monospace, Consolas, monospace; font-size: 11px;
+    line-height: 1.7; white-space: pre-wrap; display: none; }
+  #log.on { display: block; }
+  #log .w { color: var(--warn); }
+  #log .e { color: var(--err); }
+  #log .ok { color: var(--ok); }
+  #log .t { color: var(--dim); }
+
+  #toast { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%);
+    background: #000d; border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 22px; font-size: 14px; display: none; max-width: 80%;
+    text-align: center; z-index: 50; }
+</style>
+</head>
+<body>
+<div id="app">
+
+  <!-- 连接面板 -->
+  <div id="setup">
+    <div class="card">
+      <h1>旧手机监控</h1>
+      <p class="sub">输入监控端 App 上显示的地址与配对令牌</p>
+
+      <label>监控端地址</label>
+      <input id="addr" placeholder="192.168.0.102:8080" spellcheck="false" autocomplete="off">
+
+      <label>配对令牌（32 位）</label>
+      <input id="token" placeholder="例如 8f3a...c91d" spellcheck="false" autocomplete="off">
+
+      <button id="go">连接</button>
+      <button id="goDebug" class="ghost" style="margin-top:10px">连接并显示诊断</button>
+
+      <p class="sub" style="margin:16px 0 0;font-size:11px">
+        提示：手机 App 主界面会显示「地址」和「配对令牌」，照抄即可。<br>
+        公网访问需要手机和这台设备都已加入同一个 Tailscale 网络。
+      </p>
+    </div>
+  </div>
+
+  <!-- 观看区 -->
+  <div id="stage">
+    <video id="video" autoplay playsinline muted></video>
+
+    <div id="hud">
+      <div class="left">
+        <div><span class="dot" id="dotIce"></span><span id="txtIce">未连接</span></div>
+        <div id="txtCodec" style="color:var(--dim)">编码 -</div>
+      </div>
+      <div class="right">
+        <div id="txtFps">- fps</div>
+        <div id="txtBitrate">- kbps</div>
+        <div id="txtRtt" style="color:var(--dim)">RTT -</div>
+      </div>
+    </div>
+
+    <div id="log"></div>
+
+    <div id="bar">
+      <button id="btnAudio" class="ghost">🔇 静音</button>
+      <button id="btnLog" class="ghost">日志</button>
+      <button id="btnStats" class="ghost">诊断</button>
+      <div class="spacer"></div>
+      <button id="btnHangup" class="ghost" style="color:var(--err)">断开</button>
+    </div>
+  </div>
+
+  <div id="toast"></div>
+</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+ * 旧手机监控 · 网页观看端
+ *
+ * 角色：WebRTC 的 Answer 方（接收 offer，发回 answer）
+ * 信令：直接 HTTP 请求手机本地的 8080 服务
+ *   GET  /offer?token=  取 offer
+ *   GET  /ice?token=    取对端候选（增量）
+ *   POST /answer?token= 提交 answer
+ *   POST /ice?token=    提交本端候选
+ * ============================================================ */
+
+const $ = id => document.getElementById(id);
+
+let pc = null;
+let base = "";
+let token = "";
+let iceTimer = null;
+let statsTimer = null;
+let lastStats = null;
+let remoteDescSet = false;
+const pendingRemoteIce = [];
+const currentCodec = { video: "-", audio: "-" };
+
+/* ---------------- 工具 ---------------- */
+
+function log(msg, cls) {
+  const el = $("log");
+  const t = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+  const line = document.createElement("div");
+  line.className = cls || "";
+  line.innerHTML = `<span class="t">${t}</span> ${escapeHtml(msg)}`;
+  el.appendChild(line);
+  el.scrollTop = el.scrollHeight;
+  // 控制台也输出一份，方便排查
+  (cls === "e" ? console.error : cls === "w" ? console.warn : console.log)(msg);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c =>
+    ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+
+function toast(msg, ms = 2200) {
+  const el = $("toast");
+  el.textContent = msg;
+  el.style.display = "block";
+  clearTimeout(el._t);
+  el._t = setTimeout(() => el.style.display = "none", ms);
+}
+
+function setIce(text, cls) {
+  $("txtIce").textContent = text;
+  $("dotIce").className = "dot " + (cls || "");
+}
+
+function normalizeBase(s) {
+  s = (s || "").trim();
+  if (!s) throw new Error("请填写监控端地址");
+  if (!/^https?:\/\//i.test(s)) s = "http://" + s;
+  return s.replace(/\/+$/, "");
+}
+
+/* ---------------- 信令 ---------------- */
+
+async function httpJson(url, opts) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 12000);
+  try {
+    const r = await fetch(url, Object.assign({ signal: ctl.signal }, opts || {}));
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const text = await r.text();
+    try {
+      return JSON.parse(text);
+    } catch (e) {
+      throw new Error("返回不是 JSON: " + text.slice(0, 120));
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/* ---------------- 主流程 ---------------- */
+
+async function connect(showDebug) {
+  try {
+    base = normalizeBase($("addr").value);
+    token = ($("token").value || "").trim().toLowerCase();
+    if (!/^[0-9a-f]{32}$/.test(token)) {
+      throw new Error("配对令牌应为 32 位十六进制字符");
+    }
+
+    $("go").disabled = $("goDebug").disabled = true;
+    $("go").textContent = "连接中…";
+
+    // 1) 探活
+    log(`探活 ${base}/health`);
+    const health = await httpJson(`${base}/health`);
+    if (!health.ok) throw new Error("监控端返回异常");
+    log("监控端在线", "ok");
+
+    // 2) 取 offer
+    log("获取 SDP offer…");
+    const offer = await httpJson(`${base}/offer?token=${token}`);
+    if (offer.error) throw new Error("取 offer 失败: " + offer.error);
+    if (!offer.sdp) throw new Error("offer 为空");
+    log(`收到 offer，SDP ${offer.sdp.length} 字节`, "ok");
+
+    // 3) 建 PeerConnection
+    await startPeer();
+
+    // 4) 设置 remote description
+    await pc.setRemoteDescription({ type: "offer", sdp: offer.sdp });
+    remoteDescSet = true;
+    log("remoteDescription 已设置", "ok");
+
+    // 冲刷握手前收到的候选
+    while (pendingRemoteIce.length) {
+      const c = pendingRemoteIce.shift();
+      try { await pc.addIceCandidate(c); log("补加候选 " + brief(c.candidate)); }
+      catch (e) { log("补加候选失败: " + e.message, "w"); }
+    }
+
+    // 5) 建 answer
+    const answer = await pc.createAnswer();
+    await pc.setLocalDescription(answer);
+    log("answer 已生成", "ok");
+
+    // 6) 回传 answer
+    const r = await httpJson(`${base}/answer?token=${token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "answer", sdp: answer.sdp })
+    });
+    if (r.error) throw new Error("提交 answer 失败: " + r.error);
+    log("answer 已提交，等待媒体流…", "ok");
+
+    // 7) 切界面
+    $("setup").style.display = "none";
+    $("stage").classList.add("on");
+    setIce("等待 ICE…", "warn");
+    if (showDebug) $("log").classList.add("on");
+
+    // 8) 开始拉候选 + 收统计
+    startIcePolling();
+    startStatsPolling();
+
+  } catch (e) {
+    console.error(e);
+    setIce("连接失败", "err");
+    toast("连接失败：" + e.message, 4000);
+    log("连接失败: " + e.message, "e");
+    $("go").disabled = $("goDebug").disabled = false;
+    $("go").textContent = "连接";
+  }
+}
+
+async function startPeer() {
+  pc = new RTCPeerConnection({
+    iceServers: [
+      { urls: "stun:stun.l.google.com:19302" },
+      { urls: "stun:stun.miwifi.com:3478" },
+      { urls: "stun:stun.qq.com:3478" },
+      { urls: "stun:stun.cloudflare.com:3478" }
+    ],
+    bundlePolicy: "max-bundle",
+    rtcpMuxPolicy: "require",
+    iceTransportPolicy: "all"
+  });
+
+  // 播放端不需要发视频，只接收
+  pc.addTransceiver("video", { direction: "recvonly" });
+  pc.addTransceiver("audio", { direction: "recvonly" });
+
+  pc.ontrack = ev => {
+    log(`收到轨道 ${ev.track.kind}`, "ok");
+    if (ev.track.kind === "video") {
+      $("video").srcObject = ev.streams[0] || new MediaStream([ev.track]);
+      $("video").play().catch(e => log("播放失败: " + e.message, "e"));
+    }
+  };
+
+  pc.onicecandidate = ev => {
+    if (!ev.candidate) {
+      log("本端候选收集完毕");
+      return;
+    }
+    log("本端候选 " + brief(ev.candidate.candidate));
+    postLocalIce(ev.candidate);
+  };
+
+  pc.oniceconnectionstatechange = () => {
+    const s = pc.iceConnectionState;
+    log("ICE 状态: " + s, s === "connected" || s === "completed" ? "ok"
+        : s === "failed" ? "e" : "");
+    if (s === "connected" || s === "completed") {
+      setIce("已连接", "ok");
+    } else if (s === "failed") {
+      setIce("ICE 失败", "err");
+      toast("ICE 连接失败：双方可能都处于对称型 NAT，需要 Tailscale 中继兜底");
+    } else if (s === "disconnected") {
+      setIce("连接中断", "err");
+    } else {
+      setIce("ICE " + s, "warn");
+    }
+  };
+
+  pc.onconnectionstatechange = () => {
+    log("PeerConnection: " + pc.connectionState);
+  };
+
+  pc.onicegatheringstatechange = () => {
+    log("候选收集: " + pc.iceGatheringState);
+  };
+
+  // 统计里的编码信息
+  pc.onsignalingstatechange = () => log("signaling: " + pc.signalingState);
+}
+
+async function postLocalIce(cand) {
+  try {
+    await httpJson(`${base}/ice?token=${token}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sdpMid: cand.sdpMid,
+        sdpMLineIndex: cand.sdpMLineIndex,
+        candidate: cand.candidate
+      })
+    });
+  } catch (e) {
+    log("上传候选失败: " + e.message, "w");
+  }
+}
+
+function startIcePolling() {
+  clearInterval(iceTimer);
+  iceTimer = setInterval(async () => {
+    if (!pc) return;
+    try {
+      const r = await httpJson(`${base}/ice?token=${token}`);
+      const list = r.candidates || [];
+      for (const c of list) {
+        const cand = {
+          candidate: c.candidate,
+          sdpMid: c.sdpMid,
+          sdpMLineIndex: c.sdpMLineIndex
+        };
+        log("对端候选 " + brief(c.candidate));
+        if (remoteDescSet) {
+          try { await pc.addIceCandidate(cand); }
+          catch (e) { log("加候选失败: " + e.message, "w"); }
+        } else {
+          pendingRemoteIce.push(cand);
+        }
+      }
+    } catch (e) {
+      // 手机端没候选时返回空数组，忽略
+    }
+  }, 1000);
+}
+
+function brief(c) {
+  if (!c) return "";
+  const m = c.match(/(\d+\.\d+\.\d+\.\d+|\[[0-9a-f:]+\])\s+(\d+)\s+typ\s+(\w+)/i);
+  return m ? `${m[3]} ${m[1]}:${m[2]}` : c.slice(0, 60);
+}
+
+/* ---------------- 统计 ---------------- */
+
+function startStatsPolling() {
+  clearInterval(statsTimer);
+  statsTimer = setInterval(async () => {
+    if (!pc) return;
+    try {
+      const report = await pc.getStats();
+      let inVideo = null, inAudio = null, pair = null;
+
+      report.forEach(s => {
+        if (s.type === "inbound-rtp" && s.kind === "video") inVideo = s;
+        if (s.type === "inbound-rtp" && s.kind === "audio") inAudio = s;
+        if (s.type === "candidate-pair" && s.state === "succeeded") pair = s;
+        if (s.type === "codec" && s.mimeType) {
+          if (s.mimeType.startsWith("video/") && currentCodec.video === "-") {
+            currentCodec.video = s.mimeType;
+          }
+          if (s.mimeType.startsWith("audio/") && currentCodec.audio === "-") {
+            currentCodec.audio = s.mimeType;
+          }
+        }
+      });
+
+      if (inVideo) {
+        const now = inVideo.timestamp || performance.now();
+        $("txtFps").textContent = (inVideo.framesPerSecond || 0).toFixed(0) + " fps";
+        if (lastStats && lastStats.inVideo && lastStats.t) {
+          const dt = (now - lastStats.t) / 1000;
+          const db = (inVideo.bytesReceived || 0) - (lastStats.inVideo.bytesReceived || 0);
+          if (dt > 0) $("txtBitrate").textContent =
+            Math.round(db * 8 / dt / 1000) + " kbps";
+        }
+        lastStats = { t: now, inVideo: inVideo };
+      } else {
+        $("txtFps").textContent = "- fps";
+      }
+
+      if (pair && pair.currentRoundTripTime != null) {
+        $("txtRtt").textContent =
+          "RTT " + Math.round(pair.currentRoundTripTime * 1000) + " ms";
+      }
+
+      $("txtCodec").textContent =
+        "编码 " + (currentCodec.video.replace("video/", "") || "-") +
+        " / " + (currentCodec.audio.replace("audio/", "") || "-");
+
+      window._lastReport = report;
+    } catch (e) { /* ignore */ }
+  }, 1000);
+}
+
+function showDiagnostics() {
+  const report = window._lastReport;
+  if (!report) { toast("还没有统计数据"); return; }
+  let out = [];
+  report.forEach(s => {
+    if (s.type === "inbound-rtp") {
+      out.push(`[${s.kind}] ${s.width || "-"}x${s.height || "-"} ` +
+        `fps=${s.framesPerSecond || 0} ` +
+        `收=${((s.bytesReceived || 0) / 1048576).toFixed(2)}MB ` +
+        `丢包=${s.packetsLost || 0} ` +
+        `抖动=${((s.jitter || 0) * 1000).toFixed(1)}ms ` +
+        `解码=${s.framesDecoded || 0} 卡顿=${s.freezeCount || 0}`);
+    }
+    if (s.type === "candidate-pair" && s.state === "succeeded") {
+      out.push(`[链路] ${s.localCandidateId} -> ${s.remoteCandidateId} ` +
+        `RTT=${((s.currentRoundTripTime || 0) * 1000).toFixed(0)}ms`);
+    }
+    if (s.type === "remote-candidate") {
+      out.push(`[对端候选] ${s.candidateType} ${s.address}:${s.port}`);
+    }
+    if (s.type === "local-candidate") {
+      out.push(`[本端候选] ${s.candidateType} ${s.address}:${s.port}`);
+    }
+  });
+  log("===== 诊断 =====\n" + out.join("\n"), "ok");
+  $("log").classList.add("on");
+}
+
+/* ---------------- 事件绑定 ---------------- */
+
+$("go").onclick = () => connect(false);
+$("goDebug").onclick = () => connect(true);
+
+$("btnLog").onclick = () => {
+  $("log").classList.toggle("on");
+};
+
+$("btnStats").onclick = showDiagnostics;
+
+$("btnAudio").onclick = () => {
+  const v = $("video");
+  v.muted = !v.muted;
+  $("btnAudio").textContent = v.muted ? "🔇 静音" : "🔊 有声";
+  if (!v.muted) v.play().catch(() => {});
+};
+
+$("btnHangup").onclick = () => {
+  cleanup();
+  $("stage").classList.remove("on");
+  $("setup").style.display = "flex";
+  $("go").disabled = $("goDebug").disabled = false;
+  $("go").textContent = "连接";
+  $("log").innerHTML = "";
+  setIce("未连接", "");
+};
+
+function cleanup() {
+  clearInterval(iceTimer);
+  clearInterval(statsTimer);
+  iceTimer = statsTimer = null;
+  if (pc) {
+    try { pc.close(); } catch (e) {}
+    pc = null;
+  }
+  remoteDescSet = false;
+  pendingRemoteIce.length = 0;
+  lastStats = null;
+  currentCodec.video = currentCodec.audio = "-";
+  $("video").srcObject = null;
+}
+
+window.addEventListener("beforeunload", cleanup);
+
+/* 从 URL 参数自动填充，方便分享链接：
+   viewer.html?addr=192.168.0.102:8080&token=<32位> */
+(function autoFill() {
+  const p = new URLSearchParams(location.search);
+  if (p.get("addr")) $("addr").value = p.get("addr");
+  if (p.get("token")) $("token").value = p.get("token");
+  if (p.get("addr") && p.get("token")) {
+    log("已从链接参数填充，2 秒后自动连接…");
+    setTimeout(() => connect(false), 2000);
+  }
+})();
+</script>
+</body>
+</html>
