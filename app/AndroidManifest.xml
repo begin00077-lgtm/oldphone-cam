@@ -1,0 +1,91 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.oldphonecam.sender"
+    android:versionCode="1"
+    android:versionName="1.0.0">
+
+    <!-- Android 7.0 (SDK 24) 为目标；API 34 编译以获得新构建工具能力 -->
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="24" />
+
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+    <uses-permission android:name="android.permission.DISABLE_KEYGUARD" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+    <!-- 局域网自动发现需要在 WiFi 层持多播锁，否则广播会被过滤 -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="true" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <application
+        android:label="旧手机监控"
+        android:name=".AppContextHolder"
+        android:icon="@drawable/ic_launcher_legacy"
+        android:allowBackup="false"
+        android:usesCleartextTraffic="false"
+        android:supportsRtl="true">
+
+        <activity
+            android:name=".MainActivity"
+            android:label="旧手机监控"
+            android:exported="true"
+            android:screenOrientation="portrait"
+            android:launchMode="singleTask">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <!-- 摄像头预览用（在后台运行也可，surface 由服务创建） -->
+        <service
+            android:name=".MonitorService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone" />
+
+        <!-- 开发期工具：导出摄像头支持的所有分辨率 -->
+        <activity
+            android:name=".ResProbeActivity"
+            android:exported="true"
+            android:label="分辨率探测" />
+
+        <!-- 开发期工具：编码性能基准测试 -->
+        <activity
+            android:name=".EncodeBenchActivity"
+            android:exported="true"
+            android:label="编码性能测试" />
+
+        <!-- 开发期工具：摄像头能力探测 -->
+        <activity
+            android:name=".CameraCapProbe"
+            android:exported="true"
+            android:label="摄像头能力" />
+
+        <!-- 开发期工具：texMatrix 测量 -->
+        <activity
+            android:name=".MatrixProbe"
+            android:exported="true"
+            android:label="矩阵测量" />
+
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true"
+            android:directBootAware="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="com.htc.intent.action.QUICKBOOT_POWERON" />
+            </intent-filter>
+        </receiver>
+
+    </application>
+</manifest>
